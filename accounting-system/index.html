@@ -17291,12 +17291,10 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     const t = D.getElementById && D.getElementById("dkp-time");
     if (t && openP === "home") t.textContent = timeStr();
   }
-  function buildDock() {
-    const mk = (h) => {
-      const t = D.createElement("div");
-      t.innerHTML = h;
-      return t.firstElementChild;
-    };
+
+  /* buildDock: مصدر بحث 1/3 */
+  const buildDockSrc1 = (c) => {
+    const { mk } = c;
     dock = mk(
       `<div id="dock"><button type="button" class="hubbtn" data-dk="hub" aria-haspopup="dialog" aria-expanded="false" aria-label="لوحة الأدوات: الدعم الفني والمستندات والساعة والتذكيرات" title="لوحة الأدوات">${IC.grid}<i class="bdg rb" hidden></i><i class="bdg ub" data-ms-badge hidden></i></button></div>`,
     );
@@ -17311,6 +17309,10 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
         panel.focus();
       }
     });
+  };
+  /* buildDock: مصدر بحث 2/3 */
+  const buildDockSrc2 = (c) => {
+    const { mk } = c;
     panel.addEventListener("click", (e) => {
       const h = e.target.closest("[data-hub]");
       if (h) {
@@ -17367,6 +17369,10 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
         showPanel("rem");
       }
     });
+  };
+  /* buildDock: مصدر بحث 3/3 */
+  const buildDockSrc3 = (c) => {
+    const { mk } = c;
     D.addEventListener("click", (e) => {
       if (!e.target.isConnected) return;
       if (
@@ -17412,6 +17418,15 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
       tickClock();
       fireDue();
     }, 1000);
+  };
+  function buildDock() {
+    const mk = (h) => {
+      const t = D.createElement("div");
+      t.innerHTML = h;
+      return t.firstElementChild;
+    };
+    const ctx = { mk };
+    [buildDockSrc1, buildDockSrc2, buildDockSrc3].forEach((f) => f(ctx));
   }
 
   /* =================== quick-action rail (most used documents) =================== */
@@ -26751,58 +26766,10 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
       ? `<div class="gs" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="gs-in" type="search" autocomplete="off" placeholder="بحث برقم فاتورة أو سند أو قيد أو اسم…" aria-label="بحث شامل في المشروع" aria-controls="gsr"><kbd>/</kbd></div>`
       : "";
   const KIND = () => U.KIND || {};
-  function search(p, q) {
-    const toks = norm(q).split(/\s+/).filter(Boolean);
-    if (!toks.length) return [];
-    const out = [],
-      cn = (id) => (p.customers.find((x) => x.id === id) || {}).name || "",
-      sn = (id) => (p.suppliers.find((x) => x.id === id) || {}).name || "",
-      cp = (id) => (p.customers.find((x) => x.id === id) || {}).phone || "",
-      sp = (id) => (p.suppliers.find((x) => x.id === id) || {}).phone || "";
-    const nm = (n) => {
-      n = +n || 0;
-      return [String(n), n.toFixed(2), money(n)].join(" ");
-    };
-    const itn = (lines) =>
-      (lines || []).map((l) => (p.items.find((i) => i.id === l.item) || {}).name || "").join(" ");
-    const add = (g, tab, sub, ref, title, subt, hay, pk, pid) => {
-      if (!U.auth.canT(tab, "v")) return;
-      const h = norm(hay + " " + ref + " " + title);
-      if (!toks.every((t) => h.includes(t))) return;
-      const r = norm(ref),
-        q0 = toks[0];
-      const score =
-        r === q0
-          ? 4
-          : r.endsWith(q0) || r.endsWith("-" + q0.replace(/^0+/, ""))
-            ? 3
-            : r.includes(q0)
-              ? 2
-              : 1;
-      out.push({
-        g,
-        tab,
-        sub,
-        ref,
-        title,
-        subt:
-          (TXM[ref] && !String(subt || "").includes(TXM[ref]) ? TXM[ref] + " · " : "") +
-          (subt || ""),
-        pk,
-        pid,
-        score,
-      });
-    };
-    const dt = (d) => (d ? d + " " + fmt(d) : "");
-    const TXM = {};
-    p.journal.forEach((j) => {
-      if (j.ref) TXM[j.ref] = j.trx;
-    });
-    const jt = (ref) =>
-      p.journal
-        .filter((j) => j.ref === ref)
-        .map((j) => j.trx || "")
-        .join(" ");
+
+  /* search: مصدر بحث 1/5 */
+  const searchSrc1 = (c) => {
+    const { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt } = c;
     p.sales.forEach((x) =>
       add(
         "فواتير المبيعات",
@@ -26865,6 +26832,10 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
         x.id,
       ),
     );
+  };
+  /* search: مصدر بحث 2/5 */
+  const searchSrc2 = (c) => {
+    const { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt } = c;
     (p.purchaseReturns || []).forEach((x) =>
       add(
         "مرتجعات المشتريات",
@@ -26918,6 +26889,10 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
           ].join(" "),
         );
     });
+  };
+  /* search: مصدر بحث 3/5 */
+  const searchSrc3 = (c) => {
+    const { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt } = c;
     (p.deliveries || []).forEach((d) =>
       add(
         d.kind === "sale" ? "أذونات التسليم" : "أذونات الاستلام",
@@ -26973,6 +26948,10 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
         d.id,
       ),
     );
+  };
+  /* search: مصدر بحث 4/5 */
+  const searchSrc4 = (c) => {
+    const { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt } = c;
     (p.contracts || []).forEach((c) => {
       const cu = cn(c.cust);
       add(
@@ -27037,6 +27016,10 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
         [c.phone, c.vat, c.city].join(" "),
       ),
     );
+  };
+  /* search: مصدر بحث 5/5 */
+  const searchSrc5 = (c) => {
+    const { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt } = c;
     p.suppliers.forEach((c) =>
       add(
         "الموردون",
@@ -27069,6 +27052,61 @@ ${low && d.avail > 0 ? `<div class="pv-low">⚠ المتاح عند حد الط�
       add("المناديب", "reps", "", r.name, r.name, "", [r.code, r.phone].join(" ")),
     );
     out.sort((a, b) => b.score - a.score);
+  };
+  function search(p, q) {
+    const toks = norm(q).split(/\s+/).filter(Boolean);
+    if (!toks.length) return [];
+    const out = [],
+      cn = (id) => (p.customers.find((x) => x.id === id) || {}).name || "",
+      sn = (id) => (p.suppliers.find((x) => x.id === id) || {}).name || "",
+      cp = (id) => (p.customers.find((x) => x.id === id) || {}).phone || "",
+      sp = (id) => (p.suppliers.find((x) => x.id === id) || {}).phone || "";
+    const nm = (n) => {
+      n = +n || 0;
+      return [String(n), n.toFixed(2), money(n)].join(" ");
+    };
+    const itn = (lines) =>
+      (lines || []).map((l) => (p.items.find((i) => i.id === l.item) || {}).name || "").join(" ");
+    const add = (g, tab, sub, ref, title, subt, hay, pk, pid) => {
+      if (!U.auth.canT(tab, "v")) return;
+      const h = norm(hay + " " + ref + " " + title);
+      if (!toks.every((t) => h.includes(t))) return;
+      const r = norm(ref),
+        q0 = toks[0];
+      const score =
+        r === q0
+          ? 4
+          : r.endsWith(q0) || r.endsWith("-" + q0.replace(/^0+/, ""))
+            ? 3
+            : r.includes(q0)
+              ? 2
+              : 1;
+      out.push({
+        g,
+        tab,
+        sub,
+        ref,
+        title,
+        subt:
+          (TXM[ref] && !String(subt || "").includes(TXM[ref]) ? TXM[ref] + " · " : "") +
+          (subt || ""),
+        pk,
+        pid,
+        score,
+      });
+    };
+    const dt = (d) => (d ? d + " " + fmt(d) : "");
+    const TXM = {};
+    p.journal.forEach((j) => {
+      if (j.ref) TXM[j.ref] = j.trx;
+    });
+    const jt = (ref) =>
+      p.journal
+        .filter((j) => j.ref === ref)
+        .map((j) => j.trx || "")
+        .join(" ");
+    const ctx = { p, q, toks, out, cn, sn, cp, sp, nm, itn, add, dt, TXM, jt };
+    [searchSrc1, searchSrc2, searchSrc3, searchSrc4, searchSrc5].forEach((f) => f(ctx));
     return out.slice(0, 40);
   }
   let box = null,
