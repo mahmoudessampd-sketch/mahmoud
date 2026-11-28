@@ -1306,6 +1306,7 @@ window.__ign = function (e) {
       e.returnValue = "";
     }
   });
+  /** يحفظ قاعدة البيانات في localStorage، وإن فشل (امتلاء المساحة) يُظهر شريط تحذير دائماً مع زر نسخة احتياطية. */
   function save() {
     mem = DB;
     try {
@@ -1504,14 +1505,19 @@ window.__ign = function (e) {
   let ccCtx = "";
   const setCC = (v) => (ccCtx = v || "");
   /* قفل الفترات: لا ترحيل ولا تعديل بتاريخ يقع ضمن فترة مقفلة */
+  const MIN_DATE = "2000-01-01", // أقدم تاريخ مسموح للترحيل
+    MAX_FUTURE_DAYS = 366; // أبعد تاريخ مستقبلي مسموح (بالأيام)
+  /** يمنع أي ترحيل أو تعديل بتاريخ يقع ضمن الفترة المقفلة (p.lockDate). */
   function chkLock(p, date) {
     if (p && p.lockDate && date && date <= p.lockDate)
       throw new Error("الفترة مقفلة حتى " + p.lockDate + ": لا يمكن الترحيل أو التعديل بتاريخ داخلها");
   }
+  /** يتحقق من صيغة التاريخ YYYY-MM-DD ومن أنه ضمن النطاق المسموح. */
   function chkDate(d) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "") || isNaN(Date.parse(d))) throw new Error("التاريخ غير صحيح");
-    if (d < "2000-01-01" || d > addDays(today(), 366)) throw new Error("التاريخ خارج النطاق المسموح");
+    if (d < MIN_DATE || d > addDays(today(), MAX_FUTURE_DAYS)) throw new Error("التاريخ خارج النطاق المسموح");
   }
+  /** يرحّل قيداً مزدوجاً في المشروع p بعد التحقق من: وجود الحسابات، عدم السالب، صحة التاريخ وقفل الفترة، توازن المدين والدائن. يرجع القيد المُنشأ أو يرمي Error بسبب عربي. */
   function post(p, o) {
     const known = new Set((p.accounts || []).map((a) => a.code));
     o.lines.forEach((l) => {
@@ -1636,6 +1642,7 @@ window.__ign = function (e) {
     });
     return r2(q);
   }
+  /** فاتورة مبيعات: تتحقق من الأصناف والمخزون المتاح، تحسب الخصم والضريبة وتكلفة البضاعة (متوسط مرجّح)، ثم ترحّل قيد البيع وقيد التكلفة وتسجّل حركة المخزون. */
   function createSale(p, f) {
     const lines = (f.lines || [])
       .filter((l) => l.item && +l.qty > 0)
@@ -1726,6 +1733,7 @@ window.__ign = function (e) {
       ),
     );
   }
+  /** فاتورة مشتريات: تُدخل الأصناف للمخزون بتكلفة الشراء بعد الخصم، وترحّل القيد مع ضريبة المدخلات عند الطلب. */
   function createPurchase(p, f) {
     const lines = (f.lines || [])
       .filter((l) => l.item && +l.qty > 0)
@@ -1803,6 +1811,7 @@ window.__ign = function (e) {
     else o.time = new Date().toISOString().slice(0, 19) + "Z";
     return o;
   }
+  /** سند قبض من عميل: مدين الصندوق/البنك ودائن العملاء، ويرفض رقم مرجع مكرر. */
   function receipt(p, f) {
     const amt = r2(+f.amount || 0);
     if (!f.cust) throw new Error("اختر العميل");
@@ -1822,6 +1831,7 @@ window.__ign = function (e) {
       ],
     });
   }
+  /** سند صرف لمورد: مدين الموردين ودائن الصندوق/البنك، ويرفض رقم مرجع مكرر. */
   function payment(p, f) {
     const amt = r2(+f.amount || 0);
     if (!f.sup) throw new Error("اختر المورد");
@@ -1841,6 +1851,7 @@ window.__ign = function (e) {
       ],
     });
   }
+  /** مصروف نقدي أو آجل مع ضريبة مدخلات اختيارية (15%). */
   function expense(p, f) {
     const amt = r2(+f.amount || 0);
     if (!f.acc) throw new Error("اختر حساب المصروف");
@@ -1861,6 +1872,7 @@ window.__ign = function (e) {
       lines: L,
     });
   }
+  /** حركة مخزون يدوية: رصيد افتتاحي أو تسوية أو تحويل بين مستودعين، مع القيد المحاسبي المقابل. */
   function stockOp(p, f) {
     const qty = +f.qty || 0;
     if (!f.item) throw new Error("اختر الصنف");
@@ -1974,6 +1986,7 @@ window.__ign = function (e) {
   }
 
   /* ========== balances ========== */
+  /** يبني خريطة أرصدة ميزان المراجعة (مدين ودائن لكل حساب) للفترة المحددة، مع تجميع الحسابات الفرعية في آبائها. */
   function tbMap(p, from, to) {
     const m = {};
     p.accounts.forEach((a) => (m[a.code] = { dr: 0, cr: 0 }));
@@ -2002,6 +2015,7 @@ window.__ign = function (e) {
     return m;
   }
   const natBal = (a, x) => (debitNat(a.type) ? x.dr - x.cr : x.cr - x.dr);
+  /** رصيد عميل (1103) أو مورد (2101) حتى تاريخ معيّن من الأستاذ العام. */
   function partyBal(p, acc, party, to) {
     let dr = 0,
       cr = 0;
@@ -2321,6 +2335,7 @@ window.__ign = function (e) {
         );
     });
   }
+  /** مرتجع مبيعات (إشعار دائن): يمنع إرجاع أكثر من المباع، ويعيد المخزون بتكلفة الفاتورة الأصلية ويخفّض رصيد العميل أو النقدية. */
   function createSaleReturn(p, f) {
     const lines = cleanLines(f),
       orig = f.orig ? p.sales.find((s) => s.ref === f.orig) : null;
@@ -13541,209 +13556,224 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     const w = p.whs.find((x) => x.id === id);
     return w ? w.name : "—";
   };
-  function docBlocks(p, k, id) {
-    if (k === "sale" || k === "cn") {
-      const isCN = k === "cn",
-        x = (isCN ? p.salesReturns : p.sales).find((y) => y.id === id),
-        pt = p.customers.find((c) => c.id === x.cust);
-      const title = isCN
-        ? "إشعار دائن — Credit Note"
-        : pt && pt.vat
-          ? "فاتورة ضريبية — Tax Invoice"
-          : "فاتورة ضريبية مبسطة — Simplified Tax Invoice";
-      const meta = [
-        [isCN ? "رقم الإشعار" : "رقم الفاتورة", x.ref],
-        ["رقم الحركة", x.trx || "—"],
-        ["التاريخ", fmt(x.date)],
-        ["الوقت", timeOf(x) || "—"],
-        [isCN ? "طريقة الرد" : "طريقة الدفع", PAYN[x.pay]],
-      ];
-      if (isCN) {
-        meta.push(["الفاتورة الأصلية", x.orig || "—"]);
-        meta.push(["سبب الإرجاع", x.reason || "—"]);
-      } else {
-        if (x.due) meta.push(["تاريخ الاستحقاق", fmt(x.due)]);
-        if (x.po) meta.push(["رقم المرجع", x.po]);
-        if (x.rep) meta.push(["المندوب", repN(p, x.rep)]);
-        meta.push(["المخزن", whN(p, x.wh)]);
-        if (x.by) meta.push(["أنشأها", x.by]);
-      }
-      return taxDoc(p, {
-        x,
-        title,
-        sub: esc((p.co && p.co.name) || p.name),
-        party: pt,
-        partyFallback: "عميل نقدي",
-        partyLabel: "بيانات العميل",
-        sellerIsCo: true,
-        qr: true,
-        meta,
-        notes: isCN ? "" : x.note,
-      });
+  /* مستند sale لطباعة PDF */
+  function docSale(p, k, id) {
+    const isCN = k === "cn",
+      x = (isCN ? p.salesReturns : p.sales).find((y) => y.id === id),
+      pt = p.customers.find((c) => c.id === x.cust);
+    const title = isCN
+      ? "إشعار دائن — Credit Note"
+      : pt && pt.vat
+        ? "فاتورة ضريبية — Tax Invoice"
+        : "فاتورة ضريبية مبسطة — Simplified Tax Invoice";
+    const meta = [
+      [isCN ? "رقم الإشعار" : "رقم الفاتورة", x.ref],
+      ["رقم الحركة", x.trx || "—"],
+      ["التاريخ", fmt(x.date)],
+      ["الوقت", timeOf(x) || "—"],
+      [isCN ? "طريقة الرد" : "طريقة الدفع", PAYN[x.pay]],
+    ];
+    if (isCN) {
+      meta.push(["الفاتورة الأصلية", x.orig || "—"]);
+      meta.push(["سبب الإرجاع", x.reason || "—"]);
+    } else {
+      if (x.due) meta.push(["تاريخ الاستحقاق", fmt(x.due)]);
+      if (x.po) meta.push(["رقم المرجع", x.po]);
+      if (x.rep) meta.push(["المندوب", repN(p, x.rep)]);
+      meta.push(["المخزن", whN(p, x.wh)]);
+      if (x.by) meta.push(["أنشأها", x.by]);
     }
-    if (k === "buy" || k === "dn") {
-      const isDN = k === "dn",
-        x = (isDN ? p.purchaseReturns : p.purchases).find((y) => y.id === id),
-        pt = p.suppliers.find((c) => c.id === x.sup);
-      const meta = [
-        [isDN ? "رقم الإشعار" : "رقم الفاتورة", x.ref],
-        ["رقم الحركة", x.trx || "—"],
-        ["التاريخ", fmt(x.date)],
-        ["طريقة الدفع", PAYN[x.pay]],
-        [
-          isDN ? "الفاتورة الأصلية" : "المخزن",
-          isDN ? x.orig || "—" : (p.whs.find((w) => w.id === x.wh) || {}).name || "",
-        ],
-      ];
-      if (isDN) meta.push(["سبب الإرجاع", x.reason || "—"]);
-      else {
-        if (x.due) meta.push(["تاريخ الاستحقاق", fmt(x.due)]);
-        if (x.po) meta.push(["رقم فاتورة المورد", x.po]);
-        if (x.by) meta.push(["أنشأها", x.by]);
-      }
-      return taxDoc(p, {
-        x,
-        title: isDN ? "إشعار مدين — Debit Note" : "فاتورة مشتريات — Purchase Invoice",
-        sub: esc(p.name),
-        party: pt,
-        partyFallback: "—",
-        partyLabel: "بيانات المورد",
-        sellerIsCo: false,
-        qr: false,
-        meta,
-        notes: isDN ? "" : x.note,
-        sign: ["توقيع المورد", "المحاسب", "الختم"],
-      });
+    return taxDoc(p, {
+      x,
+      title,
+      sub: esc((p.co && p.co.name) || p.name),
+      party: pt,
+      partyFallback: "عميل نقدي",
+      partyLabel: "بيانات العميل",
+      sellerIsCo: true,
+      qr: true,
+      meta,
+      notes: isCN ? "" : x.note,
+    });
+  }
+
+  /* مستند buy لطباعة PDF */
+  function docBuy(p, k, id) {
+    const isDN = k === "dn",
+      x = (isDN ? p.purchaseReturns : p.purchases).find((y) => y.id === id),
+      pt = p.suppliers.find((c) => c.id === x.sup);
+    const meta = [
+      [isDN ? "رقم الإشعار" : "رقم الفاتورة", x.ref],
+      ["رقم الحركة", x.trx || "—"],
+      ["التاريخ", fmt(x.date)],
+      ["طريقة الدفع", PAYN[x.pay]],
+      [
+        isDN ? "الفاتورة الأصلية" : "المخزن",
+        isDN ? x.orig || "—" : (p.whs.find((w) => w.id === x.wh) || {}).name || "",
+      ],
+    ];
+    if (isDN) meta.push(["سبب الإرجاع", x.reason || "—"]);
+    else {
+      if (x.due) meta.push(["تاريخ الاستحقاق", fmt(x.due)]);
+      if (x.po) meta.push(["رقم فاتورة المورد", x.po]);
+      if (x.by) meta.push(["أنشأها", x.by]);
     }
-    if (k === "quote") {
-      const q = p.quotes.find((y) => y.id === id),
-        pt = p.customers.find((c) => c.id === q.cust);
-      return taxDoc(p, {
-        x: { lines: q.lines, net: q.net, vat: q.vat, total: q.total },
-        title: "عرض سعر — Quotation",
-        sub: esc(q.ref),
-        party: pt,
-        partyFallback: q.custName || "عميل محتمل",
-        partyLabel: "مقدّم إلى",
-        sellerIsCo: true,
-        qr: false,
-        meta: [
-          ["رقم العرض", q.ref],
-          ["التاريخ", fmt(q.date)],
-          ["صالح حتى", fmt(q.valid)],
-          ["الحالة", QST_L[q.status] || ""],
-        ],
-        notes: q.note,
-        sign: ["اعتماد العميل", "المبيعات", "الختم"],
-      });
-    }
-    if (k === "vo") {
-      const j = p.journal.find((y) => y.ref === id),
-        KL = {
-          RV: "سند قبض — Receipt Voucher",
-          PV: "سند صرف — Payment Voucher",
-          EX: "سند مصروف — Expense Voucher",
-        },
-        x = j.x || {};
-      const amt = r2(j.lines.reduce((s, l) => s + l.dr, 0)),
-        pl = j.lines.find((l) => l.party),
-        pn = pl
-          ? ((j.kind === "RV" ? p.customers : p.suppliers).find((c) => c.id === pl.party) || {})
-              .name
-          : "";
-      const cash = j.lines.find((l) => ["1101", "1102", "1107", "1108", "1109"].includes(l.acc)),
-        meth =
-          (j.x && j.x.m && A.payLabel[j.x.m]) ||
-          (cash
-            ? { 1101: "نقدي", 1107: "مدى / بطاقة", 1108: "محفظة إلكترونية", 1109: "شيك" }[
-                cash.acc
-              ] || "تحويل / بنك"
-            : "—");
-      const exAcc = j.kind === "EX" ? A.accName(p, j.lines[0].acc) : "";
-      const tm = (x.time || "").slice(11, 16);
-      const meta = [
-        ["رقم السند", j.ref],
-        ["رقم الحركة", j.trx || "—"],
-        ["التاريخ", fmt(j.date) + (tm ? " · " + tm : "")],
-        [
-          j.kind === "RV"
-            ? "استلمنا من السيد/السادة"
-            : j.kind === "PV"
-              ? "صرفنا إلى السيد/السادة"
-              : "المستفيد",
-          pn || x.who || "—",
-        ],
-        ["طريقة الدفع", meth],
-        ["رقم الشيك / الحوالة / المرجع", x.chq || "—"],
-        [
-          j.kind === "EX" ? "حساب المصروف" : "الفاتورة المرتبطة",
-          j.kind === "EX" ? exAcc : x.inv || "—",
-        ],
-        ["البيان", j.desc.replace(/^[^-]*- ?/, "") || j.desc],
-        ["أنشأه", x.by || "—"],
-      ];
-      if (j.kind !== "EX" && x.who && pn)
-        meta.splice(3, 0, [j.kind === "RV" ? "اسم الدافع" : "اسم المستلم", x.who]);
-      const mrows = [];
-      for (let i = 0; i < meta.length; i += 2)
-        mrows.push(
-          `<tr><td class="mk">${meta[i][0]}</td><td>${esc(meta[i][1])}</td>${meta[i + 1] ? `<td class="mk">${meta[i + 1][0]}</td><td>${esc(meta[i + 1][1])}</td>` : "<td></td><td></td>"}</tr>`,
-        );
-      const sg =
+    return taxDoc(p, {
+      x,
+      title: isDN ? "إشعار مدين — Debit Note" : "فاتورة مشتريات — Purchase Invoice",
+      sub: esc(p.name),
+      party: pt,
+      partyFallback: "—",
+      partyLabel: "بيانات المورد",
+      sellerIsCo: false,
+      qr: false,
+      meta,
+      notes: isDN ? "" : x.note,
+      sign: ["توقيع المورد", "المحاسب", "الختم"],
+    });
+  }
+
+  /* مستند quote لطباعة PDF */
+  function docQuote(p, k, id) {
+    const q = p.quotes.find((y) => y.id === id),
+      pt = p.customers.find((c) => c.id === q.cust);
+    return taxDoc(p, {
+      x: { lines: q.lines, net: q.net, vat: q.vat, total: q.total },
+      title: "عرض سعر — Quotation",
+      sub: esc(q.ref),
+      party: pt,
+      partyFallback: q.custName || "عميل محتمل",
+      partyLabel: "مقدّم إلى",
+      sellerIsCo: true,
+      qr: false,
+      meta: [
+        ["رقم العرض", q.ref],
+        ["التاريخ", fmt(q.date)],
+        ["صالح حتى", fmt(q.valid)],
+        ["الحالة", QST_L[q.status] || ""],
+      ],
+      notes: q.note,
+      sign: ["اعتماد العميل", "المبيعات", "الختم"],
+    });
+  }
+
+  /* مستند voucher لطباعة PDF */
+  function docVoucher(p, k, id) {
+    const j = p.journal.find((y) => y.ref === id),
+      KL = {
+        RV: "سند قبض — Receipt Voucher",
+        PV: "سند صرف — Payment Voucher",
+        EX: "سند مصروف — Expense Voucher",
+      },
+      x = j.x || {};
+    const amt = r2(j.lines.reduce((s, l) => s + l.dr, 0)),
+      pl = j.lines.find((l) => l.party),
+      pn = pl
+        ? ((j.kind === "RV" ? p.customers : p.suppliers).find((c) => c.id === pl.party) || {})
+            .name
+        : "";
+    const cash = j.lines.find((l) => ["1101", "1102", "1107", "1108", "1109"].includes(l.acc)),
+      meth =
+        (j.x && j.x.m && A.payLabel[j.x.m]) ||
+        (cash
+          ? { 1101: "نقدي", 1107: "مدى / بطاقة", 1108: "محفظة إلكترونية", 1109: "شيك" }[
+              cash.acc
+            ] || "تحويل / بنك"
+          : "—");
+    const exAcc = j.kind === "EX" ? A.accName(p, j.lines[0].acc) : "";
+    const tm = (x.time || "").slice(11, 16);
+    const meta = [
+      ["رقم السند", j.ref],
+      ["رقم الحركة", j.trx || "—"],
+      ["التاريخ", fmt(j.date) + (tm ? " · " + tm : "")],
+      [
         j.kind === "RV"
-          ? ["المستلم (أمين الصندوق)", "المحاسب", "المدير المالي"]
+          ? "استلمنا من السيد/السادة"
           : j.kind === "PV"
-            ? ["توقيع المستلم", "المحاسب", "المدير المالي"]
-            : ["المستفيد", "المحاسب", "المدير المالي"];
-      const html = `<div class="vamt"><span>المبلغ</span><b>${money(amt)}</b><span>ريال سعودي</span></div><div class="inwords"><b>المبلغ كتابةً:</b> ${tafqeet(amt)}</div><div class="sp"></div>
-     <div class="tbl"><table class="mini"><tbody>${mrows.join("")}</tbody></table></div><div class="sp"></div>
-     <div class="tbl"><table><thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody>${j.lines.map((l) => `<tr><td>${esc(A.accName(p, l.acc))}${l.party ? " — " + esc(((j.kind === "RV" ? p.customers : p.suppliers).find((c) => c.id === l.party) || {}).name || "") : ""}</td><td class="n">${l.dr ? money(l.dr) : ""}</td><td class="n">${l.cr ? money(l.cr) : ""}</td></tr>`).join("")}</tbody></table></div>
-     <div class="sign">${sg.map((t) => `<div>${t}</div>`).join("")}</div>`;
-      return [{ title: KL[j.kind], sub: esc(j.ref) + " · " + fmt(j.date), html }];
-    }
-    if (k === "je") {
-      const j = p.journal.find((y) => y.id === id || y.ref === id);
-      if (!j) return [];
-      const KN = (U.KIND && U.KIND[j.kind]) || "قيد",
-        tot = r2(j.lines.reduce((s, l) => s + (l.dr || 0), 0));
-      const pn = (l) => {
-        if (!l.party) return "";
-        const o = (
-          p.customers.find((c) => c.id === l.party) ||
-          p.suppliers.find((c) => c.id === l.party) ||
-          {}
-        ).name;
-        return o ? " (" + esc(o) + ")" : "";
-      };
-      const meta = [
-        ["رقم القيد", String(j.no)],
-        ["التاريخ", fmt(j.date)],
-        ["المصدر", KN],
-        ["المرجع", j.ref || "—"],
-        ["رقم الحركة", j.trx || "—"],
-        ["العملة", "ريال سعودي"],
-        ["البيان", j.desc || "—"],
-        ["المبلغ", money(tot)],
-        ["المشروع", p.name || "—"],
-        ["أنشأه", (U.jeOriginator && (U.jeOriginator(p, j) || {}).name) || j.by || "—"],
-      ];
-      const mrows = [];
-      for (let i = 0; i < meta.length; i += 2)
-        mrows.push(
-          `<tr><td class="mk">${meta[i][0]}</td><td>${esc(meta[i][1])}</td><td class="mk">${meta[i + 1][0]}</td><td>${esc(meta[i + 1][1])}</td></tr>`,
-        );
-      const html = `<div class="tbl"><table class="mini"><tbody>${mrows.join("")}</tbody></table></div><div class="sp"></div>
-     <div class="tbl"><table><thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody>${j.lines.map((l) => `<tr><td>${esc(A.accName(p, l.acc))}${pn(l)}</td><td class="n">${l.dr ? money(l.dr) : ""}</td><td class="n">${l.cr ? money(l.cr) : ""}</td></tr>`).join("")}
-     <tr class="tot"><td>الإجمالي</td><td class="n">${money(tot)}</td><td class="n">${money(r2(j.lines.reduce((s, l) => s + (l.cr || 0), 0)))}</td></tr></tbody></table></div>
-     <div class="sign">${["أعدّه", "المحاسب", "المدير المالي"].map((t) => `<div>${t}</div>`).join("")}</div>`;
-      return [
-        {
-          title: "قيد يومية — Journal Entry",
-          sub: "المشروع: " + esc(p.name) + " · قيد رقم " + j.no + " · " + fmt(j.date),
-          html,
-        },
-      ];
-    }
+            ? "صرفنا إلى السيد/السادة"
+            : "المستفيد",
+        pn || x.who || "—",
+      ],
+      ["طريقة الدفع", meth],
+      ["رقم الشيك / الحوالة / المرجع", x.chq || "—"],
+      [
+        j.kind === "EX" ? "حساب المصروف" : "الفاتورة المرتبطة",
+        j.kind === "EX" ? exAcc : x.inv || "—",
+      ],
+      ["البيان", j.desc.replace(/^[^-]*- ?/, "") || j.desc],
+      ["أنشأه", x.by || "—"],
+    ];
+    if (j.kind !== "EX" && x.who && pn)
+      meta.splice(3, 0, [j.kind === "RV" ? "اسم الدافع" : "اسم المستلم", x.who]);
+    const mrows = [];
+    for (let i = 0; i < meta.length; i += 2)
+      mrows.push(
+        `<tr><td class="mk">${meta[i][0]}</td><td>${esc(meta[i][1])}</td>${meta[i + 1] ? `<td class="mk">${meta[i + 1][0]}</td><td>${esc(meta[i + 1][1])}</td>` : "<td></td><td></td>"}</tr>`,
+      );
+    const sg =
+      j.kind === "RV"
+        ? ["المستلم (أمين الصندوق)", "المحاسب", "المدير المالي"]
+        : j.kind === "PV"
+          ? ["توقيع المستلم", "المحاسب", "المدير المالي"]
+          : ["المستفيد", "المحاسب", "المدير المالي"];
+    const html = `<div class="vamt"><span>المبلغ</span><b>${money(amt)}</b><span>ريال سعودي</span></div><div class="inwords"><b>المبلغ كتابةً:</b> ${tafqeet(amt)}</div><div class="sp"></div>
+   <div class="tbl"><table class="mini"><tbody>${mrows.join("")}</tbody></table></div><div class="sp"></div>
+   <div class="tbl"><table><thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody>${j.lines.map((l) => `<tr><td>${esc(A.accName(p, l.acc))}${l.party ? " — " + esc(((j.kind === "RV" ? p.customers : p.suppliers).find((c) => c.id === l.party) || {}).name || "") : ""}</td><td class="n">${l.dr ? money(l.dr) : ""}</td><td class="n">${l.cr ? money(l.cr) : ""}</td></tr>`).join("")}</tbody></table></div>
+   <div class="sign">${sg.map((t) => `<div>${t}</div>`).join("")}</div>`;
+    return [{ title: KL[j.kind], sub: esc(j.ref) + " · " + fmt(j.date), html }];
+  }
+
+  /* مستند je لطباعة PDF */
+  function docJe(p, k, id) {
+    const j = p.journal.find((y) => y.id === id || y.ref === id);
+    if (!j) return [];
+    const KN = (U.KIND && U.KIND[j.kind]) || "قيد",
+      tot = r2(j.lines.reduce((s, l) => s + (l.dr || 0), 0));
+    const pn = (l) => {
+      if (!l.party) return "";
+      const o = (
+        p.customers.find((c) => c.id === l.party) ||
+        p.suppliers.find((c) => c.id === l.party) ||
+        {}
+      ).name;
+      return o ? " (" + esc(o) + ")" : "";
+    };
+    const meta = [
+      ["رقم القيد", String(j.no)],
+      ["التاريخ", fmt(j.date)],
+      ["المصدر", KN],
+      ["المرجع", j.ref || "—"],
+      ["رقم الحركة", j.trx || "—"],
+      ["العملة", "ريال سعودي"],
+      ["البيان", j.desc || "—"],
+      ["المبلغ", money(tot)],
+      ["المشروع", p.name || "—"],
+      ["أنشأه", (U.jeOriginator && (U.jeOriginator(p, j) || {}).name) || j.by || "—"],
+    ];
+    const mrows = [];
+    for (let i = 0; i < meta.length; i += 2)
+      mrows.push(
+        `<tr><td class="mk">${meta[i][0]}</td><td>${esc(meta[i][1])}</td><td class="mk">${meta[i + 1][0]}</td><td>${esc(meta[i + 1][1])}</td></tr>`,
+      );
+    const html = `<div class="tbl"><table class="mini"><tbody>${mrows.join("")}</tbody></table></div><div class="sp"></div>
+   <div class="tbl"><table><thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody>${j.lines.map((l) => `<tr><td>${esc(A.accName(p, l.acc))}${pn(l)}</td><td class="n">${l.dr ? money(l.dr) : ""}</td><td class="n">${l.cr ? money(l.cr) : ""}</td></tr>`).join("")}
+   <tr class="tot"><td>الإجمالي</td><td class="n">${money(tot)}</td><td class="n">${money(r2(j.lines.reduce((s, l) => s + (l.cr || 0), 0)))}</td></tr></tbody></table></div>
+   <div class="sign">${["أعدّه", "المحاسب", "المدير المالي"].map((t) => `<div>${t}</div>`).join("")}</div>`;
+    return [
+      {
+        title: "قيد يومية — Journal Entry",
+        sub: "المشروع: " + esc(p.name) + " · قيد رقم " + j.no + " · " + fmt(j.date),
+        html,
+      },
+    ];
+  }
+
+  function docBlocks(p, k, id) {
+    if (k === "sale" || k === "cn") return docSale(p, k, id) || [];
+    if (k === "buy" || k === "dn") return docBuy(p, k, id) || [];
+    if (k === "quote") return docQuote(p, k, id) || [];
+    if (k === "vo") return docVoucher(p, k, id) || [];
+    if (k === "je") return docJe(p, k, id) || [];
     if (k === "spr") return U.spDoc ? U.spDoc(p, id) : [];
     if (k === "dmg") return U.dmDoc ? U.dmDoc(p, id) : [];
     if (k === "ct") return U.ctDoc ? U.ctDoc(p, id) : [];
@@ -15759,9 +15789,11 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     }
     return H.map((v) => v.toString(16).padStart(8, "0")).join("");
   }
+  const PW_ROUNDS = 20000; // عدد دورات تمطيط كلمة المرور
+  /** تجزئة كلمة المرور بصيغة v2$ (SHA-256 ممطَّطة مع salt). */
   const hashPw = (salt, pw) => {
     let h = sha256(salt + ":" + pw);
-    for (let i = 0; i < 20000; i++) h = sha256(h + salt);
+    for (let i = 0; i < PW_ROUNDS; i++) h = sha256(h + salt);
     return "v2$" + h;
   };
   /* يقبل الصيغة القديمة (SHA-256 واحدة) ويرقّيها تلقائياً عند نجاح الدخول */
