@@ -1269,12 +1269,56 @@ window.__ign = function (e) {
     return mem;
   }
   let DB = load();
+  let saveBad = false;
+  function saveBanner(on) {
+    try {
+      let b = document.getElementById("savefail");
+      if (!on) return b && b.remove();
+      if (b || !document.body) return;
+      b = document.createElement("div");
+      b.id = "savefail";
+      b.setAttribute("role", "alert");
+      b.style.cssText = "position:fixed;top:0;inset-inline:0;z-index:99999;background:#b3261e;color:#fff;padding:10px 14px;font-weight:700;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap";
+      b.innerHTML = "<span>⚠ تعذّر حفظ البيانات: مساحة التخزين في المتصفح امتلأت. التعديلات الأخيرة غير محفوظة! نزّل نسخة احتياطية الآن.</span>";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "تنزيل نسخة احتياطية";
+      btn.style.cssText = "background:#fff;color:#b3261e;border:0;border-radius:6px;padding:4px 12px;font-weight:700;cursor:pointer";
+      btn.onclick = () => {
+        const u = URL.createObjectURL(new Blob([JSON.stringify(DB)], { type: "application/json" })),
+          a = document.createElement("a");
+        a.href = u;
+        a.download = "backup-" + new Date().toISOString().slice(0, 10) + ".json";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(u), 3000);
+      };
+      b.appendChild(btn);
+      document.body.appendChild(b);
+    } catch (e) {
+      /* لا يمنع العمل */
+    }
+  }
+  window.addEventListener("beforeunload", (e) => {
+    if (saveBad) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+  });
   function save() {
     mem = DB;
     try {
       localStorage.setItem(KEY, JSON.stringify(DB));
+      if (saveBad) {
+        saveBad = false;
+        saveBanner(false);
+      }
     } catch (e) {
       window.__ign && window.__ign(e);
+      saveBad = true;
+      window.__saveFailed = true;
+      saveBanner(true);
     }
   }
   const getP = (id) => DB.projects.find((p) => p.id === id);
@@ -1459,7 +1503,28 @@ window.__ign = function (e) {
   /* مركز التكلفة الجاري للعملية (يضبطه النموذج/نقطة البيع قبل الترحيل) */
   let ccCtx = "";
   const setCC = (v) => (ccCtx = v || "");
+  /* قفل الفترات: لا ترحيل ولا تعديل بتاريخ يقع ضمن فترة مقفلة */
+  function chkLock(p, date) {
+    if (p && p.lockDate && date && date <= p.lockDate)
+      throw new Error("الفترة مقفلة حتى " + p.lockDate + ": لا يمكن الترحيل أو التعديل بتاريخ داخلها");
+  }
+  function chkDate(d) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d || "") || isNaN(Date.parse(d))) throw new Error("التاريخ غير صحيح");
+    if (d < "2000-01-01" || d > addDays(today(), 366)) throw new Error("التاريخ خارج النطاق المسموح");
+  }
   function post(p, o) {
+    const known = new Set((p.accounts || []).map((a) => a.code));
+    o.lines.forEach((l) => {
+      if (!known.has(l.acc)) throw new Error("الحساب «" + l.acc + "» غير موجود في شجرة الحسابات");
+      const d = +l.dr || 0,
+        c = +l.cr || 0;
+      if (!Number.isFinite(d) || !Number.isFinite(c) || d < 0 || c < 0)
+        throw new Error("لا يُسمح بمبالغ سالبة أو غير صحيحة في سطور القيد");
+    });
+    if (o.date) {
+      chkDate(o.date);
+      chkLock(p, o.date);
+    }
     const dr = o.lines.reduce((s, l) => s + (l.dr || 0), 0),
       cr = o.lines.reduce((s, l) => s + (l.cr || 0), 0);
     if (Math.abs(dr - cr) > 0.005)
@@ -1576,6 +1641,7 @@ window.__ign = function (e) {
       .filter((l) => l.item && +l.qty > 0)
       .map((l) => ({ item: l.item, qty: +l.qty, price: +l.price || 0 }));
     if (!lines.length) throw new Error("أضف صنفاً واحداً على الأقل بكمية صحيحة");
+    if (lines.some((l) => !(l.price >= 0) || !Number.isFinite(l.qty * l.price))) throw new Error("السعر لا يمكن أن يكون سالباً");
     if (!f.date) throw new Error("اختر التاريخ");
     if (f.pay === "credit" && !f.cust) throw new Error("اختر العميل للبيع الآجل");
     const need = {};
@@ -1665,6 +1731,7 @@ window.__ign = function (e) {
       .filter((l) => l.item && +l.qty > 0)
       .map((l) => ({ item: l.item, qty: +l.qty, price: +l.price || 0 }));
     if (!lines.length) throw new Error("أضف صنفاً واحداً على الأقل بكمية صحيحة");
+    if (lines.some((l) => !(l.price >= 0) || !Number.isFinite(l.qty * l.price))) throw new Error("السعر لا يمكن أن يكون سالباً");
     if (!f.date) throw new Error("اختر التاريخ");
     if (f.pay === "credit" && !f.sup) throw new Error("اختر المورد للشراء الآجل");
     const gross = r2(lines.reduce((s, l) => s + l.qty * l.price, 0)),
@@ -1740,6 +1807,7 @@ window.__ign = function (e) {
     const amt = r2(+f.amount || 0);
     if (!f.cust) throw new Error("اختر العميل");
     if (amt <= 0) throw new Error("أدخل مبلغاً صحيحاً");
+    if (f.ref && p.journal.some((j) => j.ref === f.ref)) throw new Error("رقم المرجع «" + f.ref + "» مستخدم من قبل");
     const ref = f.ref || refNo("RV", ++p.seq.rv);
     post(p, {
       trx: f.trx,
@@ -1758,6 +1826,7 @@ window.__ign = function (e) {
     const amt = r2(+f.amount || 0);
     if (!f.sup) throw new Error("اختر المورد");
     if (amt <= 0) throw new Error("أدخل مبلغاً صحيحاً");
+    if (f.ref && p.journal.some((j) => j.ref === f.ref)) throw new Error("رقم المرجع «" + f.ref + "» مستخدم من قبل");
     const ref = f.ref || refNo("PV", ++p.seq.pv);
     post(p, {
       trx: f.trx,
@@ -1778,6 +1847,7 @@ window.__ign = function (e) {
     if (amt <= 0) throw new Error("أدخل مبلغاً صحيحاً");
     const vat = f.vat ? r2(amt * VAT) : 0,
       ref = f.ref || refNo("EX", ++p.seq.ex);
+    if (f.ref && p.journal.some((j) => j.ref === f.ref)) throw new Error("رقم المرجع «" + f.ref + "» مستخدم من قبل");
     const L = [{ acc: f.acc, dr: amt }];
     if (vat) L.push({ acc: "1105", dr: vat });
     L.push({ acc: payAccount(f.method, true), cr: r2(amt + vat) });
@@ -2229,6 +2299,7 @@ window.__ign = function (e) {
       .filter((l) => l.item && +l.qty > 0)
       .map((l) => ({ item: l.item, qty: +l.qty, price: +l.price || 0 }));
     if (!lines.length) throw new Error("أضف صنفاً واحداً على الأقل بكمية صحيحة");
+    if (lines.some((l) => !(l.price >= 0) || !Number.isFinite(l.qty * l.price))) throw new Error("السعر لا يمكن أن يكون سالباً");
     if (!f.date) throw new Error("اختر التاريخ");
     return lines;
   }
@@ -2428,6 +2499,7 @@ window.__ign = function (e) {
     getP,
     newProject,
     post,
+    chkLock,
     itemSt,
     itemOf,
     payAccount,
@@ -2758,6 +2830,7 @@ window.__ign = function (e) {
     if (!S.loginPid) throw new Error("اختر المشروع أولاً");
     S.who = U.auth.login(u, pw, S.loginPid);
     S.user = u;
+    if (S.who && S.who.defPw) setTimeout(() => U.toast("تنبيه أمني: كلمة المرور الافتراضية (1234) ما زالت مفعّلة. غيّرها فوراً من إعدادات المدير الرئيسي", true), 900);
     lgRemember(S.loginPid, u, f.elements.rem ? f.elements.rem.checked : true);
     S.edit = null;
     S.open = {};
@@ -3523,6 +3596,7 @@ window.__ign = function (e) {
   }
   function dropRef(p, ref) {
     if (!ref) return;
+    p.journal.filter((j) => j.ref === ref).forEach((j) => chkLock(p, j.date));
     p.journal = p.journal.filter((j) => j.ref !== ref);
     p.moves = p.moves.filter((m) => m.ref !== ref);
     p.sales = p.sales.filter((x) => x.ref !== ref);
@@ -3679,6 +3753,8 @@ window.__ign = function (e) {
       p.accounts = p.accounts.filter((x) => x.code !== id);
     },
     je: (p, id) => {
+      const x = p.journal.find((j) => j.id === id);
+      if (x) A.chkLock(p, x.date);
       p.journal = p.journal.filter((j) => j.id !== id);
     },
     item: (p, id) => {
@@ -3993,6 +4069,7 @@ window.__ign = function (e) {
     const ed = E("je");
     if (ed) {
       safe(p, () => {
+        A.chkLock(p, ed.date);
         p.journal = p.journal.filter((j) => j.id !== ed.id);
         A.post(p, {
           no: ed.no,
@@ -5523,6 +5600,7 @@ window.__ign = function (e) {
       .filter((l) => l.item && +l.qty > 0)
       .map((l) => ({ item: l.item, qty: +l.qty, price: +l.price || 0 }));
     if (!lines.length) throw new Error("أضف صنفاً واحداً على الأقل بكمية صحيحة");
+    if (lines.some((l) => !(l.price >= 0) || !Number.isFinite(l.qty * l.price))) throw new Error("السعر لا يمكن أن يكون سالباً");
     if (!g("date")) throw new Error("اختر التاريخ");
     if (!g("valid") || g("valid") < g("date")) throw new Error("تاريخ الصلاحية قبل تاريخ العرض");
     const cust = g("party"),
@@ -15681,7 +15759,63 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     }
     return H.map((v) => v.toString(16).padStart(8, "0")).join("");
   }
-  const hashPw = (salt, pw) => sha256(salt + ":" + pw);
+  const hashPw = (salt, pw) => {
+    let h = sha256(salt + ":" + pw);
+    for (let i = 0; i < 20000; i++) h = sha256(h + salt);
+    return "v2$" + h;
+  };
+  /* يقبل الصيغة القديمة (SHA-256 واحدة) ويرقّيها تلقائياً عند نجاح الدخول */
+  const pwEq = (rec, pw) => {
+    if (!rec || !rec.hash) return false;
+    if (rec.hash.startsWith("v2$")) return rec.hash === hashPw(rec.salt, pw);
+    if (rec.hash === sha256(rec.salt + ":" + pw)) {
+      rec.hash = hashPw(rec.salt, pw);
+      try {
+        A.save();
+      } catch (e) {
+        /* لا يمنع الدخول */
+      }
+      return true;
+    }
+    return false;
+  };
+  const LGF = "pa-lg-fail";
+  const lgState = () => {
+    try {
+      return JSON.parse(localStorage.getItem(LGF) || "{}");
+    } catch (e) {
+      return {};
+    }
+  };
+  const lgPut = (o) => {
+    try {
+      localStorage.setItem(LGF, JSON.stringify(o));
+    } catch (e) {
+      /* تخزين غير متاح */
+    }
+  };
+  function lgCheck(name) {
+    const st = lgState()[name];
+    if (st && st.until > Date.now()) {
+      const m = Math.ceil((st.until - Date.now()) / 60000);
+      throw new Error("تم إيقاف المحاولات مؤقتاً بسبب كثرة الأخطاء. حاول بعد " + m + " دقيقة");
+    }
+  }
+  function lgFail(name) {
+    const all = lgState(),
+      st = all[name] || { n: 0, until: 0 };
+    st.n++;
+    if (st.n >= 5) st.until = Date.now() + Math.min(15, Math.pow(2, st.n - 5)) * 60000;
+    all[name] = st;
+    lgPut(all);
+  }
+  function lgOk(name) {
+    const all = lgState();
+    if (all[name]) {
+      delete all[name];
+      lgPut(all);
+    }
+  }
   const newSalt = () => A.uid() + A.uid();
 
   /* ---------- permissions model ---------- */
@@ -15822,6 +15956,8 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     co: "e",
   };
   const ACT_NEED = {
+    setlock: "a",
+    unlock: "a",
     ctedit: "e",
     ctreq: "e",
     ctlink: "e",
@@ -15879,6 +16015,8 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
     porcvpick: "a",
   };
   const ACT_MOD = {
+    setlock: "je",
+    unlock: "je",
     attimp: "imp",
     jedel: "je",
     openje: "je",
@@ -16030,15 +16168,22 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
       A.reloadDB();
       return w;
     } // server-side accounts: the server checks the password
+    lgCheck(name);
     const ad = A.DB.admin;
-    if (ad && ad.user.toLowerCase() === name && ad.hash === hashPw(ad.salt, pw))
-      return { type: "super", id: "super", name: "المدير الرئيسي", username: ad.user };
-    if (pid === "super") throw new Error("اسم المستخدم أو كلمة المرور غير صحيحة");
+    if (ad && ad.user.toLowerCase() === name && pwEq(ad, pw)) {
+      lgOk(name);
+      return { type: "super", id: "super", name: "المدير الرئيسي", username: ad.user, defPw: pw === "1234" };
+    }
+    if (pid === "super") {
+      lgFail(name);
+      throw new Error("اسم المستخدم أو كلمة المرور غير صحيحة");
+    }
     for (const p of A.DB.projects) {
       if (pid && p.id !== pid) continue;
       const x = p.users.find((y) => y.username.toLowerCase() === name);
-      if (x && x.hash === hashPw(x.salt, pw)) {
+      if (x && pwEq(x, pw)) {
         if (!x.active) throw new Error("هذا الحساب موقوف. تواصل مع مدير الشركة");
+        lgOk(name);
         return {
           type: "user",
           id: x.id,
@@ -16049,6 +16194,7 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
         };
       }
     }
+    lgFail(name);
     throw new Error("اسم المستخدم أو كلمة المرور غير صحيحة");
   }
   function addUser(p, o) {
@@ -16271,8 +16417,7 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
       return;
     }
     const ad = A.DB.admin;
-    if (!ad || ad.hash !== hashPw(ad.salt, pw))
-      throw new Error("كلمة مرور المدير الرئيسي غير صحيحة");
+    if (!ad || !pwEq(ad, pw)) throw new Error("كلمة مرور المدير الرئيسي غير صحيحة");
   }
   function wipeProject(p, o) {
     const keep = new Set(["id", "name", "created", "demo", "co", "users", "whs", "seq", "hr"]);
@@ -16389,7 +16534,7 @@ ${sw("dnd-ring", "السماح للاتصال الداخلي بالرنين رغ
   forms.adminset = (f) => {
     const ad = A.DB.admin,
       g = (n) => f.elements[n].value;
-    if (ad.hash !== hashPw(ad.salt, g("cur"))) throw new Error("كلمة المرور الحالية غير صحيحة");
+    if (!pwEq(ad, g("cur"))) throw new Error("كلمة المرور الحالية غير صحيحة");
     const un = g("user").trim();
     if (!/^[A-Za-z0-9_.\-]{3,30}$/.test(un))
       throw new Error("اسم المستخدم من 3 إلى 30 حرفاً إنجليزياً أو أرقاماً");
@@ -23255,7 +23400,38 @@ body{margin:0;padding:12px;background:#eef1f0;font-family:inherit}.pubbar{max-wi
           )
           .join("")}</tbody></table></div></div></div>`
       : "";
-    return je2(p) + log;
+    return lockPanel(p) + je2(p) + log;
+  };
+  /* قفل الفترات المحاسبية */
+  function lockPanel(p) {
+    if (!U.auth || !U.auth.can("je", "a")) return p.lockDate ? `<p class="muted">الفترة مقفلة حتى <b>${esc(fmt(p.lockDate))}</b></p>` : "";
+    return `<div class="sec"><h3>قفل الفترات المحاسبية</h3><div class="body"><p class="muted" style="margin:0 0 8px">${p.lockDate ? "الفترة مقفلة حتى <b>" + esc(fmt(p.lockDate)) + "</b>: لا ترحيل ولا تعديل ولا حذف بتاريخ ضمنها." : "لا توجد فترة مقفلة. اقفل الفترات المنتهية بعد تقديم الإقرار الضريبي ومراجعة القوائم."}</p>
+    <div class="ctl"><div class="grp"><label for="lk-d">قفل حتى تاريخ</label><input type="date" id="lk-d" value="${esc(p.lockDate || "")}"><button type="button" class="btn sm" data-act="setlock">حفظ القفل</button>${p.lockDate ? '<button type="button" class="btn out sm" data-act="unlock">فتح الفترات (للمدير)</button>' : ""}</div></div><div class="err" role="alert" id="lk-err"></div></div></div>`;
+  }
+  acts.setlock = () => {
+    const p = U.P(),
+      v = (document.getElementById("lk-d") || {}).value || "",
+      er = document.getElementById("lk-err");
+    if (!p) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return er && (er.textContent = "اختر تاريخ القفل");
+    if (p.lockDate && v < p.lockDate && !(S.who && (S.who.type === "super" || S.who.role === "main")))
+      return er && (er.textContent = "تقديم تاريخ القفل للخلف لا يملكه إلا المدير");
+    if (v > A.today()) return er && (er.textContent = "لا يمكن قفل فترة لم تنتهِ بعد");
+    p.lockDate = v;
+    A.logTx(p, { kind: "LOCK", title: "قفل الفترات حتى " + v });
+    A.save();
+    U.toast("تم قفل الفترات حتى " + fmt(v));
+    U.render();
+  };
+  acts.unlock = () => {
+    const p = U.P();
+    if (!p || !(S.who && (S.who.type === "super" || S.who.role === "main")))
+      return U.toast("فتح الفترات للمدير فقط", true);
+    delete p.lockDate;
+    A.logTx(p, { kind: "LOCK", title: "فتح الفترات المقفلة" });
+    A.save();
+    U.toast("تم فتح الفترات");
+    U.render();
   };
 })();
 
